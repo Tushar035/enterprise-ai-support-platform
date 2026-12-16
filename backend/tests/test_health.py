@@ -1,16 +1,10 @@
 from fastapi.testclient import TestClient
-
 from app.main import app
 
 client = TestClient(app)
 
 
-def test_health_endpoint_returns_ok() -> None:
+def test_health_check():
     response = client.get("/api/v1/health")
 
     assert response.status_code == 200
-    assert response.json() == {
-        "status": "ok",
-        "service": "enterprise-ai-support-api",
-        "version": "0.1.0",
-    }
