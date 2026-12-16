@@ -1,0 +1,29 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.routes.health import router as health_router
+
+app = FastAPI(
+    title="Enterprise AI Support Platform API",
+    description="Backend API for the multi-tenant AI customer support platform.",
+    version="0.1.0",
+)
+
+# Local development only. Restrict CORS origins explicitly in production.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+app.include_router(health_router, prefix="/api/v1")
+
+
+@app.get("/", tags=["Root"])
+def root() -> dict[str, str]:
+    return {
+        "message": "Enterprise AI Support Platform API is running",
+        "docs": "/docs",
+    }
