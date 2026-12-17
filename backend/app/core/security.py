@@ -1,23 +1,51 @@
 
+from datetime import datetime, timedelta, timezone
+
+import jwt
 from pwdlib import PasswordHash
 
+from app.core.config import settings
 
-# Create password hashing utility
-# This configures a recommended password-hashing algorithm. With our Argon2 dependency, this uses Argon2id.
+
+# Password hashing
 password_hash = PasswordHash.recommended()
 
-# This transforms the plain-text password into a secure hash.
-def hash_password(password: str) -> str:
 
+def hash_password(password: str) -> str:
     return password_hash.hash(password)
 
-# This checks whether a supplied password matches the stored hash.It does not decrypt the hash.
-def verify_password(
-    password: str,
-    hashed_password: str
-) -> bool:
 
-    return password_hash.verify(
-        password,
-        hashed_password
+def verify_password(password: str, hashed_password: str) -> bool:
+    return password_hash.verify(password, hashed_password)
+
+
+# JWT token creation
+def create_access_token(user_id: str) -> str:
+    expires_at = datetime.now(timezone.utc) + timedelta(
+        minutes=settings.access_token_expire_minutes
     )
+
+    payload = {
+        "sub": user_id,
+        "exp": expires_at,
+        "iat": datetime.now(timezone.utc),
+    }
+
+    token = jwt.encode(
+        payload,
+        settings.jwt_secret_key,
+        algorithm=settings.jwt_algorithm,
+    )
+
+    return token
+
+
+# JWT token validation
+def decode_access_token(token: str) -> dict:
+    payload = jwt.decode(
+        token,
+        settings.jwt_secret_key,
+        algorithms=[settings.jwt_algorithm],
+    )
+
+    return payload
