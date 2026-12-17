@@ -7,6 +7,12 @@ from app.db.session import get_db
 from app.models import User, Tenant
 from app.schemas.user import UserCreate, UserResponse
 from app.core.security import hash_password
+from app.core.permissions import require_role
+
+from app.core.tenant import get_current_tenant_id
+from uuid import UUID
+
+from app.core.roles import UserRole
 
 
 router = APIRouter(
@@ -15,22 +21,18 @@ router = APIRouter(
 )
 
 
-
-@router.post("", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-def create_user(payload: UserCreate, db: Session = Depends(get_db)):
-
-    tenant = db.query(Tenant).filter(
-        Tenant.id == payload.tenant_id
-    ).first()
-
-    if not tenant:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Tenant not found",
-        )
-
+@router.post(
+    "",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_user(
+    payload: UserCreate,
+    current_user: User = Depends(require_role(UserRole.TENANT_ADMIN)),
+    db: Session = Depends(get_db),
+):
     user = User(
-        tenant_id=tenant.id,
+        tenant_id=current_user.tenant_id,
         email=payload.email,
         full_name=payload.full_name,
         password_hash=hash_password(payload.password),
@@ -57,7 +59,6 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)):
     )
 
 
-
 @router.get(
     "",
     response_model=list[UserResponse]
@@ -75,6 +76,27 @@ def list_users(
             email=user.email,
             full_name=user.full_name,
             is_active=user.is_active
+        )
+        for user in users
+    ]
+
+@router.get("", response_model=list[UserResponse])
+def list_users(
+    tenant_id: UUID = Depends(get_current_tenant_id),  # authenticates the user and retrieves their tenant.
+    current_user: User = Depends(require_role(UserRole.TENANT_ADMIN)), # checks user role
+    db: Session = Depends(get_db),
+):
+    users = db.query(User).filter(
+        User.tenant_id == tenant_id
+    ).order_by(User.full_name).all()
+
+    return [
+        UserResponse(
+            id=str(user.id),
+            tenant_id=str(user.tenant_id),
+            email=user.email,
+            full_name=user.full_name,
+            is_active=user.is_active,
         )
         for user in users
     ]

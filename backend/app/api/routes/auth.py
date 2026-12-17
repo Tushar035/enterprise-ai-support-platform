@@ -41,7 +41,10 @@ def login(
         )
 
     # Generate JWT
-    access_token = create_access_token(str(user.id))
+    access_token = create_access_token(
+    user_id=str(user.id),
+    tenant_id=str(user.tenant_id),
+    ) 
 
     return TokenResponse(
         access_token=access_token,

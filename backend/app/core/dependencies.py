@@ -30,11 +30,17 @@ def get_current_user(
         if not user_id:
             raise credentials_exception
 
+        tenant_id = payload.get("tenant_id")
+
+        if not tenant_id:
+            raise credentials_exception
+
     except Exception:
         raise credentials_exception
 
     user = db.query(User).filter(
-        User.id == user_id
+        User.id == user_id,
+        User.tenant_id == tenant_id,
     ).first()
 
     if user is None or not user.is_active:

@@ -20,13 +20,14 @@ def verify_password(password: str, hashed_password: str) -> bool:
 
 
 # JWT token creation
-def create_access_token(user_id: str) -> str:
+def create_access_token(user_id: str, tenant_id: str) -> str:
     expires_at = datetime.now(timezone.utc) + timedelta(
         minutes=settings.access_token_expire_minutes
     )
 
     payload = {
         "sub": user_id,
+        "tenant_id": tenant_id,
         "exp": expires_at,
         "iat": datetime.now(timezone.utc),
     }
@@ -38,6 +39,7 @@ def create_access_token(user_id: str) -> str:
     )
 
     return token
+
 
 
 # JWT token validation
