@@ -1,3 +1,6 @@
+
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, status, Query, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import select
@@ -5,15 +8,23 @@ from sqlalchemy import select
 from app.db.session import get_db
 from app.models import Ticket, User
 from app.core.dependencies import get_current_user
-from app.schemas.ticket import TicketCreate, TicketResponse, TicketAssign, TicketUpdate
-from uuid import UUID
-
+from app.schemas.ticket import (
+    TicketCreate,
+    TicketResponse,
+    TicketAssign,
+    TicketUpdate,
+)
 from app.core.permissions import require_role
 from app.core.roles import UserRole
+from app.services.ticket_audit import record_ticket_audit
 
 
 router = APIRouter()
 
+
+# --------------------------------------------------
+# CREATE TICKET
+# --------------------------------------------------
 
 @router.post(
     "/tickets",
@@ -35,11 +46,33 @@ def create_ticket(
         priority="medium",
     )
 
-    db.add(new_ticket)
-    db.commit()
-    db.refresh(new_ticket)
+    try:
+        db.add(new_ticket)
+        db.flush()
 
-    return new_ticket
+        # Record ticket creation in audit history.
+        record_ticket_audit(
+            db=db,
+            tenant_id=current_user.tenant_id,
+            ticket_id=new_ticket.id,
+            actor_id=current_user.id,
+            action="ticket_created",
+            new_value="Ticket created",
+        )
+
+        db.commit()
+        db.refresh(new_ticket)
+
+        return new_ticket
+
+    except Exception:
+        db.rollback()
+        raise
+
+
+# --------------------------------------------------
+# LIST TICKETS
+# --------------------------------------------------
 
 @router.get(
     "/tickets",
@@ -63,6 +96,11 @@ def list_tickets(
     tickets = db.scalars(statement).all()
 
     return tickets
+
+
+# --------------------------------------------------
+# ASSIGN TICKET
+# --------------------------------------------------
 
 @router.patch(
     "/tickets/{ticket_id}/assign",
@@ -107,13 +145,41 @@ def assign_ticket(
             detail="Support agent not found",
         )
 
-    # Assign ticket.
-    ticket.assigned_to = support_agent.id
+    old_assignee = (
+        str(ticket.assigned_to)
+        if ticket.assigned_to
+        else None
+    )
 
-    db.commit()
-    db.refresh(ticket)
+    new_assignee = str(support_agent.id)
 
-    return ticket
+    try:
+        ticket.assigned_to = support_agent.id
+
+        if old_assignee != new_assignee:
+            record_ticket_audit(
+                db=db,
+                tenant_id=current_user.tenant_id,
+                ticket_id=ticket.id,
+                actor_id=current_user.id,
+                action="ticket_assigned",
+                old_value=old_assignee,
+                new_value=new_assignee,
+            )
+
+        db.commit()
+        db.refresh(ticket)
+
+        return ticket
+
+    except Exception:
+        db.rollback()
+        raise
+
+
+# --------------------------------------------------
+# UPDATE TICKET STATUS AND PRIORITY
+# --------------------------------------------------
 
 @router.patch(
     "/tickets/{ticket_id}",
@@ -162,16 +228,53 @@ def update_ticket(
             detail="No update fields provided",
         )
 
-    if "status" in updates and updates["status"] is not None:
-        ticket.status = updates["status"].value
+    old_status = ticket.status
+    old_priority = ticket.priority
 
-    if "priority" in updates and updates["priority"] is not None:
-        ticket.priority = updates["priority"].value
+    try:
+        if "status" in updates and updates["status"] is not None:
+            ticket.status = updates["status"].value
 
-    db.commit()
-    db.refresh(ticket)
+        if "priority" in updates and updates["priority"] is not None:
+            ticket.priority = updates["priority"].value
 
-    return ticket
+        # Record status changes.
+        if old_status != ticket.status:
+            record_ticket_audit(
+                db=db,
+                tenant_id=current_user.tenant_id,
+                ticket_id=ticket.id,
+                actor_id=current_user.id,
+                action="ticket_status_updated",
+                old_value=old_status,
+                new_value=ticket.status,
+            )
+
+        # Record priority changes.
+        if old_priority != ticket.priority:
+            record_ticket_audit(
+                db=db,
+                tenant_id=current_user.tenant_id,
+                ticket_id=ticket.id,
+                actor_id=current_user.id,
+                action="ticket_priority_updated",
+                old_value=old_priority,
+                new_value=ticket.priority,
+            )
+
+        db.commit()
+        db.refresh(ticket)
+
+        return ticket
+
+    except Exception:
+        db.rollback()
+        raise
+
+
+# --------------------------------------------------
+# GET SINGLE TICKET
+# --------------------------------------------------
 
 @router.get(
     "/tickets/{ticket_id}",
@@ -207,6 +310,7 @@ def get_ticket(
                 status_code=404,
                 detail="Ticket not found",
             )
+
         return ticket
 
     # Customers can access only tickets they created.
@@ -216,6 +320,7 @@ def get_ticket(
                 status_code=404,
                 detail="Ticket not found",
             )
+
         return ticket
 
     raise HTTPException(

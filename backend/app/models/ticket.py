@@ -25,11 +25,18 @@ class Ticket(Base):
     __tablename__ = "tickets"
 
     __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "id",
+            name="uq_tickets_tenant_id_id",
+        ),
+
         ForeignKeyConstraint(
             ["tenant_id", "created_by"],
             ["users.tenant_id", "users.id"],
             name="fk_tickets_created_by_tenant",
         ),
+
         ForeignKeyConstraint(
             ["tenant_id", "assigned_to"],
             ["users.tenant_id", "users.id"],

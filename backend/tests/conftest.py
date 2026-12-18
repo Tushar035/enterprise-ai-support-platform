@@ -1,9 +1,9 @@
+
 import pytest
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from app.main import app
 from app.db.base import Base
@@ -65,6 +65,46 @@ def test_data(db_session):
         role="tenant_admin",
     )
 
+    agent_a = User(
+        tenant_id=tenant_a.id,
+        email="agent-a@test.com",
+        full_name="Agent A",
+        password_hash=hash_password("AgentPassword@123"),
+        role="support_agent",
+    )
+
+    unassigned_agent_a = User(
+        tenant_id=tenant_a.id,
+        email="unassigned-agent-a@test.com",
+        full_name="Unassigned Agent A",
+        password_hash=hash_password("AgentPassword@123"),
+        role="support_agent",
+    )
+
+    customer_a = User(
+        tenant_id=tenant_a.id,
+        email="customer-a@test.com",
+        full_name="Customer A",
+        password_hash=hash_password("CustomerPassword@123"),
+        role="customer",
+    )
+
+    customer_a2 = User(
+        tenant_id=tenant_a.id,
+        email="customer-a2@test.com",
+        full_name="Customer A2",
+        password_hash=hash_password("CustomerPassword@123"),
+        role="customer",
+    )
+
+    admin_b = User(
+        tenant_id=tenant_b.id,
+        email="admin-b@test.com",
+        full_name="Admin B",
+        password_hash=hash_password("AdminPassword@123"),
+        role="tenant_admin",
+    )
+
     customer_b = User(
         tenant_id=tenant_b.id,
         email="customer-b@test.com",
@@ -73,13 +113,27 @@ def test_data(db_session):
         role="customer",
     )
 
-    db_session.add_all([admin_a, customer_b])
+    db_session.add_all([
+        admin_a,
+        agent_a,
+        unassigned_agent_a,
+        customer_a,
+        customer_a2,
+        admin_b,
+        customer_b,
+    ])
+
     db_session.commit()
 
     return {
         "tenant_a": tenant_a,
         "tenant_b": tenant_b,
         "admin_a": admin_a,
+        "agent_a": agent_a,
+        "unassigned_agent_a": unassigned_agent_a,
+        "customer_a": customer_a,
+        "customer_a2": customer_a2,
+        "admin_b": admin_b,
         "customer_b": customer_b,
     }
 

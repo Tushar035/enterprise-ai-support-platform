@@ -7,6 +7,7 @@ from app.api.routes.users import router as users_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.profile import router as profile_router
 from app.api.routes.tickets import router as tickets_router
+from app.api.routes.ticket_comments import router as ticket_comments_router
 
 
 app = FastAPI(
@@ -30,6 +31,7 @@ app.include_router(users_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(profile_router, prefix="/api/v1")
 app.include_router(tickets_router, prefix="/api/v1")
+app.include_router(ticket_comments_router, prefix="/api/v1")
 
 @app.get("/", tags=["Root"])
 def root() -> dict[str, str]:
