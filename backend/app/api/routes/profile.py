@@ -17,4 +17,6 @@ def get_my_profile(
         "email": current_user.email,
         "full_name": current_user.full_name,
         "is_active": current_user.is_active,
+        "role": current_user.role,
+        "tenant_id": str(current_user.tenant_id),
     }

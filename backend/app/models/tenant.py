@@ -6,12 +6,13 @@ from sqlalchemy import String, DateTime, func, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.models.user import User
 
 
 class Tenant(Base):
 
     __tablename__ = "tenants"
-
+    
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid,
         primary_key=True,
@@ -31,8 +32,8 @@ class Tenant(Base):
     )
 
     users: Mapped[list["User"]] = relationship(
-    "User",
-    back_populates="tenant",
+        "User",
+        back_populates="tenant",
     )
 
     status: Mapped[str] = mapped_column(
