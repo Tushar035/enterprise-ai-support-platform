@@ -19,3 +19,4 @@ PyJWT>=2.9,<3.0
 pwdlib[argon2]>=0.2,<1.0
 
 redis>=5.0,<7.0
+email-validator>=2.0,<3.0
