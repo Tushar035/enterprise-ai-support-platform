@@ -1,26 +1,34 @@
 import json
+import secrets
 
+from app.core.config import settings
 from app.core.redis import redis_client
 
 
+async def issue_websocket_ticket(*, user_id: str, tenant_id: str, role: str) -> str:
+    """Create an opaque, short-lived, single-use ticket; never store the JWT."""
+    ticket = secrets.token_urlsafe(32)
+    payload = json.dumps({"user_id": user_id, "tenant_id": tenant_id, "role": role})
+    created = await redis_client.set(
+        f"ws:ticket:{ticket}", payload,
+        ex=settings.ws_ticket_ttl_seconds,
+        nx=True,
+    )
+    if not created:
+        raise RuntimeError("Could not create WebSocket ticket")
+    return ticket
+
+
 async def consume_websocket_ticket(ticket: str) -> dict | None:
-    if not ticket or len(ticket) > 100:
+    if not ticket or len(ticket) > 128:
         return None
-
-    key = f"ws:ticket:{ticket}"
-
-    # GETDEL is atomic: a ticket cannot be consumed twice.
-    payload = await redis_client.getdel(key)
-
-    if payload is None:
+    raw = await redis_client.getdel(f"ws:ticket:{ticket}")
+    if raw is None:
         return None
-
     try:
-        result = json.loads(payload)
+        value = json.loads(raw)
     except (ValueError, TypeError):
         return None
-
-    if not isinstance(result, dict):
+    if not isinstance(value, dict):
         return None
-
-    return result
+    return value
