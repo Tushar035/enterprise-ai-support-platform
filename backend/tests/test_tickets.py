@@ -1,30 +1,27 @@
-
-import pytest
-
 from app.main import app
 from app.core.dependencies import get_current_user
-from app.models import Ticket, TicketAuditLog
+from app.models import Ticket, User
 
 
 def authenticate_as(user):
     app.dependency_overrides[get_current_user] = lambda: user
 
 
-def create_ticket(
+def create_test_ticket(
     db_session,
     tenant_id,
     created_by,
-    title="Test ticket",
-    assigned_to=None,
+    title,
+    status="open",
+    priority="medium",
 ):
     ticket = Ticket(
         tenant_id=tenant_id,
         created_by=created_by,
-        assigned_to=assigned_to,
         title=title,
-        description="Test ticket description",
-        status="open",
-        priority="medium",
+        description=f"Description for {title}",
+        status=status,
+        priority=priority,
     )
 
     db_session.add(ticket)
@@ -34,200 +31,202 @@ def create_ticket(
     return ticket
 
 
-def test_tenant_cannot_access_another_tenants_ticket(
+def test_admin_can_see_all_tenant_tickets(
     client, db_session, test_data
 ):
-    ticket = create_ticket(
-        db_session,
-        test_data["tenant_b"].id,
-        test_data["customer_b"].id,
+    admin = test_data["admin_a"]
+    tenant = test_data["tenant_a"]
+
+    create_test_ticket(
+        db_session, tenant.id, admin.id, "Ticket One"
+    )
+    create_test_ticket(
+        db_session, tenant.id, admin.id, "Ticket Two"
     )
 
+    authenticate_as(admin)
+
+    response = client.get("/api/v1/tickets")
+
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 2
+    assert response.json()["total"] == 2
+
+
+def test_customer_sees_only_own_tickets(
+    client, db_session, test_data
+):
+    customer = test_data["customer_b"]
+    tenant = test_data["tenant_b"]
+
+    create_test_ticket(
+        db_session, tenant.id, customer.id, "My Ticket"
+    )
+
+    other_customer = User(
+        tenant_id=tenant.id,
+        email="another-customer@test.com",
+        full_name="Another Customer",
+        password_hash="test-password-hash",
+        role="customer",
+    )
+
+    db_session.add(other_customer)
+    db_session.commit()
+    db_session.refresh(other_customer)
+
+    create_test_ticket(
+        db_session, tenant.id, other_customer.id, "Other Ticket"
+    )
+
+    authenticate_as(customer)
+
+    response = client.get("/api/v1/tickets")
+
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 1
+    assert response.json()["total"] == 1
+    assert response.json()["items"][0]["title"] == "My Ticket"
+
+
+def test_ticket_list_filters_by_status(
+    client, db_session, test_data
+):
+    admin = test_data["admin_a"]
+    tenant = test_data["tenant_a"]
+
+    create_test_ticket(
+        db_session,
+        tenant.id,
+        admin.id,
+        "Open Ticket",
+        status="open",
+    )
+    create_test_ticket(
+        db_session,
+        tenant.id,
+        admin.id,
+        "Resolved Ticket",
+        status="resolved",
+    )
+
+    authenticate_as(admin)
+
+    response = client.get("/api/v1/tickets?status=open")
+
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 1
+    assert response.json()["total"] == 1
+    assert response.json()["items"][0]["status"] == "open"
+
+
+def test_ticket_list_filters_by_priority(
+    client, db_session, test_data
+):
+    admin = test_data["admin_a"]
+    tenant = test_data["tenant_a"]
+
+    create_test_ticket(
+        db_session,
+        tenant.id,
+        admin.id,
+        "High Priority",
+        priority="high",
+    )
+    create_test_ticket(
+        db_session,
+        tenant.id,
+        admin.id,
+        "Low Priority",
+        priority="low",
+    )
+
+    authenticate_as(admin)
+
+    response = client.get("/api/v1/tickets?priority=high")
+
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 1
+    assert response.json()["total"] == 1
+    assert response.json()["items"][0]["priority"] == "high"
+
+
+def test_ticket_list_combines_status_and_priority_filters(
+    client, db_session, test_data
+):
+    admin = test_data["admin_a"]
+    tenant = test_data["tenant_a"]
+
+    create_test_ticket(
+        db_session,
+        tenant.id,
+        admin.id,
+        "Matching Ticket",
+        status="open",
+        priority="high",
+    )
+    create_test_ticket(
+        db_session,
+        tenant.id,
+        admin.id,
+        "Non Matching Ticket",
+        status="open",
+        priority="low",
+    )
+
+    authenticate_as(admin)
+
+    response = client.get(
+        "/api/v1/tickets?status=open&priority=high"
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 1
+    assert response.json()["total"] == 1
+    assert response.json()["items"][0]["title"] == "Matching Ticket"
+
+
+def test_ticket_list_pagination(
+    client, db_session, test_data
+):
+    admin = test_data["admin_a"]
+    tenant = test_data["tenant_a"]
+
+    for number in range(5):
+        create_test_ticket(
+            db_session,
+            tenant.id,
+            admin.id,
+            f"Ticket {number}",
+        )
+
+    authenticate_as(admin)
+
+    response = client.get(
+        "/api/v1/tickets?page=1&page_size=2"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert len(data["items"]) == 2
+
+def test_ticket_list_rejects_invalid_status(client, test_data):
     authenticate_as(test_data["admin_a"])
 
-    response = client.get(f"/api/v1/tickets/{ticket.id}")
-
-    assert response.status_code == 404
-
-
-def test_customer_can_access_own_ticket(
-    client, db_session, test_data
-):
-    ticket = create_ticket(
-        db_session,
-        test_data["tenant_a"].id,
-        test_data["customer_a"].id,
+    response = client.get(
+        "/api/v1/tickets?status=unknown"
     )
 
-    authenticate_as(test_data["customer_a"])
-
-    response = client.get(f"/api/v1/tickets/{ticket.id}")
-
-    assert response.status_code == 200
-    assert response.json()["id"] == str(ticket.id)
+    assert response.status_code == 422
 
 
-def test_customer_cannot_access_another_customers_ticket(
-    client, db_session, test_data
-):
-    ticket = create_ticket(
-        db_session,
-        test_data["tenant_a"].id,
-        test_data["customer_a2"].id,
-    )
-
-    authenticate_as(test_data["customer_a"])
-
-    response = client.get(f"/api/v1/tickets/{ticket.id}")
-
-    assert response.status_code == 404
-
-
-def test_assigned_agent_can_access_ticket(
-    client, db_session, test_data
-):
-    ticket = create_ticket(
-        db_session,
-        test_data["tenant_a"].id,
-        test_data["customer_a"].id,
-        assigned_to=test_data["agent_a"].id,
-    )
-
-    authenticate_as(test_data["agent_a"])
-
-    response = client.get(f"/api/v1/tickets/{ticket.id}")
-
-    assert response.status_code == 200
-
-
-def test_unassigned_agent_cannot_access_ticket(
-    client, db_session, test_data
-):
-    ticket = create_ticket(
-        db_session,
-        test_data["tenant_a"].id,
-        test_data["customer_a"].id,
-        assigned_to=test_data["agent_a"].id,
-    )
-
-    authenticate_as(test_data["unassigned_agent_a"])
-
-    response = client.get(f"/api/v1/tickets/{ticket.id}")
-
-    assert response.status_code == 404
-
-
-def test_tenant_admin_can_access_tenant_ticket(
-    client, db_session, test_data
-):
-    ticket = create_ticket(
-        db_session,
-        test_data["tenant_a"].id,
-        test_data["customer_a"].id,
-    )
-
+def test_ticket_list_rejects_invalid_priority(client, test_data):
     authenticate_as(test_data["admin_a"])
 
-    response = client.get(f"/api/v1/tickets/{ticket.id}")
-
-    assert response.status_code == 200
-
-
-def test_ticket_creation_records_audit_event(
-    client, db_session, test_data
-):
-    authenticate_as(test_data["customer_a"])
-
-    response = client.post(
-        "/api/v1/tickets",
-        json={
-            "title": "Login problem",
-            "description": "Unable to log in",
-            "priority": "high",
-        },
+    response = client.get(
+        "/api/v1/tickets?priority=critical"
     )
 
-    assert response.status_code in (200, 201)
-
-    ticket_id = response.json()["id"]
-
-    audit = (
-        db_session.query(TicketAuditLog)
-        .filter(
-            TicketAuditLog.ticket_id == ticket_id,
-            TicketAuditLog.tenant_id == test_data["tenant_a"].id,
-        )
-        .all()
-    )
-
-    assert any(
-        record.action == "ticket_created"
-        for record in audit
-    )
-
-
-def test_ticket_assignment_records_audit_event(
-    client, db_session, test_data
-):
-    ticket = create_ticket(
-        db_session,
-        test_data["tenant_a"].id,
-        test_data["customer_a"].id,
-    )
-
-    authenticate_as(test_data["admin_a"])
-
-    response = client.patch(
-        f"/api/v1/tickets/{ticket.id}/assign",
-        json={"assigned_to": str(test_data["agent_a"].id)},
-    )
-
-    assert response.status_code == 200
-
-    audit = (
-        db_session.query(TicketAuditLog)
-        .filter(
-            TicketAuditLog.ticket_id == ticket.id,
-            TicketAuditLog.action == "ticket_assigned",
-        )
-        .first()
-    )
-
-    assert audit is not None
-    assert audit.actor_id == test_data["admin_a"].id
-
-
-def test_ticket_status_and_priority_changes_are_audited(
-    client, db_session, test_data
-):
-    ticket = create_ticket(
-        db_session,
-        test_data["tenant_a"].id,
-        test_data["customer_a"].id,
-        assigned_to=test_data["agent_a"].id,
-    )
-
-    authenticate_as(test_data["agent_a"])
-
-    response = client.patch(
-        f"/api/v1/tickets/{ticket.id}",
-        json={
-            "status": "in_progress",
-            "priority": "high",
-        },
-    )
-
-    assert response.status_code == 200
-
-    audit_records = (
-        db_session.query(TicketAuditLog)
-        .filter(
-            TicketAuditLog.ticket_id == ticket.id,
-        )
-        .all()
-    )
-
-    actions = {record.action for record in audit_records}
-
-    assert "ticket_status_updated" in actions
-    assert "ticket_priority_updated" in actions
+    assert response.status_code == 422

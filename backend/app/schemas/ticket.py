@@ -29,4 +29,17 @@ class TicketAssign(BaseModel):
 
 class TicketUpdate(BaseModel):
     status: TicketStatus | None = None
-    priority: TicketPriority | None = None    
+    priority: TicketPriority | None = None  
+
+class TicketListResponse(BaseModel):
+    items: list[TicketResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int      
+
+class AutoAssignmentResponse(BaseModel):
+    ticket_id: UUID
+    assigned_to: UUID
+    agent_name: str
+    active_workload: int    
